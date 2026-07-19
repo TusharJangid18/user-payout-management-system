@@ -1,0 +1,32 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>User Payout Management System</title><style>
+body{font-family:Arial,sans-serif;max-width:1100px;margin:30px auto;padding:0 18px;background:#f6f7fb;color:#20242a}
+h1{margin-bottom:5px}.card{background:white;border-radius:12px;padding:18px;margin:16px 0;box-shadow:0 2px 10px #0001}
+button{padding:10px 14px;margin:5px;border:0;border-radius:8px;background:#222;color:white;cursor:pointer}
+button.secondary{background:#555} table{width:100%;border-collapse:collapse;margin-top:10px}th,td{padding:10px;border-bottom:1px solid #ddd;text-align:left}
+.badge{padding:4px 8px;border-radius:12px;background:#eee}.metrics{display:flex;gap:15px;flex-wrap:wrap}.metric{background:#f2f3f7;padding:12px;border-radius:9px;min-width:180px}
+select{padding:7px}.ok{color:green;font-weight:bold}#log{white-space:pre-wrap;background:#111;color:#eee;padding:12px;border-radius:8px}
+</style></head><body>
+<h1>User Payout Management System</h1><p>SDE Intern Assignment — Interactive Demo</p>
+<div class="card"><h2>Assignment Demo</h2><p>Creates three pending sales of ₹40 for john_doe, processes 10% advance, then reconciles 1 rejected + 2 approved.</p>
+<button onclick="setup()">1. Create Example Sales</button><button onclick="advance()">2. Process 10% Advance</button><button onclick="reconcileExample()">3. Reconcile Example</button><button class="secondary" onclick="resetPage()">Reset View</button></div>
+<div class="card"><h2>Before Reconciliation</h2><div class="metrics"><div class="metric">Total Pending Earnings<br><b id="pending">₹0</b></div><div class="metric">Advance Payout<br><b id="advance">₹0</b></div></div>
+<table><thead><tr><th>Sale</th><th>User</th><th>Brand</th><th>Status</th><th>Earning</th><th>Advance Paid</th></tr></thead><tbody id="before"></tbody></table></div>
+<div class="card"><h2>After Reconciliation</h2><table><thead><tr><th>Sale</th><th>Status</th><th>Earnings</th><th>Advance Paid</th><th>Final Adjustment</th></tr></thead><tbody id="after"></tbody></table>
+<h2>Total Final Payout: <span class="ok" id="final">₹0</span></h2></div>
+<div class="card"><h2>Withdrawal & Failed Payout Recovery</h2><p>Wallet: <b id="wallet">₹0</b></p>
+<button onclick="withdraw()">Withdraw Final Balance</button><button onclick="failLast()">Mark Last Withdrawal Failed (Refund)</button><p id="withdrawMsg"></p></div>
+<div class="card"><h2>Activity</h2><div id="log">Ready.</div></div>
+<script>
+let ids=[], advances={}, adjustments=[], lastWithdrawal=null;
+const log=x=>document.getElementById('log').textContent=typeof x==='string'?x:JSON.stringify(x,null,2);
+async function api(url,opt={}){let r=await fetch(url,{headers:{'Content-Type':'application/json'},...opt});let j=await r.json();if(!r.ok)throw Error(j.error||'Request failed');return j}
+async function setup(){try{ids=[];advances={};adjustments=[];for(let i=0;i<3;i++){let s=await api('/api/sales',{method:'POST',body:JSON.stringify({userId:'john_doe',brand:'brand_1',earning:40})});ids.push(s.id)}await renderBefore();log('3 pending sales created. Total pending earnings = ₹120.')}catch(e){log(e.message)}}
+async function renderBefore(){let sales=(await api('/api/sales?userId=john_doe')).filter(s=>ids.includes(s.id));document.getElementById('before').innerHTML=sales.map((s,i)=>`<tr><td>${i+1}</td><td>${s.userId}</td><td>${s.brand}</td><td><span class="badge">${s.status}</span></td><td>₹${s.earning}</td><td>₹${advances[s.id]||0}</td></tr>`).join('');let p=sales.filter(s=>s.status==='pending').reduce((a,s)=>a+s.earning,0);document.getElementById('pending').textContent='₹'+p}
+async function advance(){try{let x=await api('/api/payouts/advance',{method:'POST',body:JSON.stringify({userId:'john_doe'})});x.payouts.filter(p=>ids.includes(p.saleId)).forEach(p=>advances[p.saleId]=p.amount);document.getElementById('advance').textContent='₹'+Object.values(advances).reduce((a,b)=>a+b,0);await renderBefore();log(x)}catch(e){log(e.message)}}
+async function reconcileExample(){try{if(ids.length<3)throw Error('Create example sales first.');adjustments=[];for(let i=0;i<3;i++){let status=i===0?'rejected':'approved';let x=await api('/api/sales/'+ids[i]+'/reconcile',{method:'PATCH',body:JSON.stringify({status})});adjustments.push({id:ids[i],status,earning:x.sale.earning,advance:x.advancePaid,adjustment:x.finalAdjustment})}document.getElementById('after').innerHTML=adjustments.map((x,i)=>`<tr><td>${i+1}</td><td>${x.status}</td><td>₹${x.earning}</td><td>₹${x.advance}</td><td>${x.adjustment<0?'-':''}₹${Math.abs(x.adjustment)}</td></tr>`).join('');let total=adjustments.reduce((a,x)=>a+x.adjustment,0);document.getElementById('final').textContent='₹'+total;await refreshWallet();await renderBefore();log('Reconciled: -₹4 + ₹36 + ₹36 = ₹'+total)}catch(e){log(e.message)}}
+async function refreshWallet(){let w=await api('/api/users/john_doe/wallet');document.getElementById('wallet').textContent='₹'+w.withdrawableBalance;return w}
+async function withdraw(){try{let w=await refreshWallet();if(w.withdrawableBalance<=0)throw Error('No withdrawable balance.');lastWithdrawal=await api('/api/users/john_doe/withdrawals',{method:'POST',body:JSON.stringify({amount:w.withdrawableBalance})});await refreshWallet();document.getElementById('withdrawMsg').textContent='Withdrawal initiated: ₹'+lastWithdrawal.amount;log(lastWithdrawal)}catch(e){log(e.message)}}
+async function failLast(){try{if(!lastWithdrawal)throw Error('Initiate a withdrawal first.');let p=await api('/api/payouts/'+lastWithdrawal.id+'/status',{method:'PATCH',body:JSON.stringify({status:'failed'})});await refreshWallet();document.getElementById('withdrawMsg').textContent='Failed payout refunded. User can withdraw again.';log(p)}catch(e){log(e.message)}}
+function resetPage(){location.reload()}
+</script></body></html>
