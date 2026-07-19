@@ -178,7 +178,7 @@ git init
 git add .
 git commit -m "Complete SDE Intern payout management assignment"
 git branch -M main
-git remote add origin YOUR_REPOSITORY_URL
+git remote add origin https://github.com/TusharJangid18/user-payout-management-system.git
 git push -u origin main
 ```
 
